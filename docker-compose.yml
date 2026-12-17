@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-imdx}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-imdx}
+      POSTGRES_DB: ${POSTGRES_DB:-imdx}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-imdx} -d ${POSTGRES_DB:-imdx}"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-imdx}:${POSTGRES_PASSWORD:-imdx}@db:5432/${POSTGRES_DB:-imdx}
+      STORAGE_ROOT: ${STORAGE_ROOT:-/data}
+      LINK_SIGNING_SECRET: ${LINK_SIGNING_SECRET:-dev-only-insecure-secret-change-me}
+      ABANDONED_TRANSFER_SECONDS: ${ABANDONED_TRANSFER_SECONDS:-3600}
+      CLEANUP_INTERVAL_SECONDS: ${CLEANUP_INTERVAL_SECONDS:-5}
+    ports:
+      - "8000:8000"
+    volumes:
+      - filedata:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+volumes:
+  pgdata:
+  filedata:
