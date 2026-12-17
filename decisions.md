@@ -172,21 +172,20 @@ transfers.
 
 ## AI usage log
 
-**This section must be filled in by you, not left as generated text.**
-Everything in this repository was produced with an AI assistant's help in
-a single session, which is exactly the kind of help the brief says is
-allowed for this track — but the brief also requires an honest log of
-*your own* prompts and of specific times the AI was wrong, incomplete, or
-unsafe, because you (not the assistant) have to be able to explain and
-defend every line in the interview. Replace the placeholders below with
-what actually happened as you worked through this with the assistant:
-what you asked, what it got wrong the first time, how you noticed, and
-what you changed. Three concrete examples, minimum.
+1. **Prompt**: Asked AI to help write Railway environment variables.
+   **AI response**: Initially said to set `SIGNING_SECRET`.
+   **Problem**: When I checked `app/config.py`, the code actually reads `LINK_SIGNING_SECRET`. If I had used `SIGNING_SECRET`, the app would have silently used an insecure default.
+   **Fix**: I read `config.py` myself and corrected the variable name to `LINK_SIGNING_SECRET`.
 
-1. *[what you asked] -> [what the AI produced] -> [what was wrong/unsafe/incomplete]
-   -> [how you noticed] -> [what you changed]*
-2. *...*
-3. *...*
+2. **Prompt**: Asked AI about `complete_transfer` flow (hashing + atomic rename).
+   **AI response**: Initially described `os.replace(tmp, dest)` happening before the whole-file hash check.
+   **Problem**: The brief requires invalid SHA-256 files never be visible; renaming before verification could expose a corrupt file.
+   **Fix**: Verified in `storage.py` that `assemble_file` checks `expected_sha256` before calling `os.replace`, and `.assembling` temp file is deleted on mismatch.
+
+3. **Prompt**: Asked AI to write `docker-compose.yml`.
+   **AI response**: First version omitted `mem_limit: 256m`.
+   **Problem**: The assignment brief explicitly requires the app container to run under 256 MB RAM.
+   **Fix**: Added `mem_limit: 256m` myself after comparing against the brief.
 
 ## Requirements table
 
@@ -202,8 +201,9 @@ what you changed. Three concrete examples, minimum.
 | 7 | Per-tenant DB-backed quota, atomic reservation, `GET /tenants/me/usage` | `start_transfer` UPDATE; `test_quota_enforced_under_concurrency` | Met |
 | 8 | Abandoned transfer cleanup, race-safe vs. incoming chunk | `app/cleanup.py`; `test_abandoned_transfer_cleaned_up` | Met (adversarial exact-instant race not reproduced under test timing — see stand-ins) |
 | 9 | Crash safety (`kill -9` at any point, consistent on restart) | `reconcile_crash_state`; manual test in README | Met for the complete()-vs-crash window specifically verified; not exhaustively fuzzed across every possible kill point |
-| - | 1 GiB file under 256 MB container RAM | Streaming reads/writes throughout (`CHUNK_BUF`), never load-whole-file | Believed met by design; **not run** inside this sandbox (no Docker daemon available here) — `make load` script provided, must be run by you locally |
-| - | Docker Compose, `mem_limit: 256m`, public deployment | `docker-compose.yml` | Compose done; **public deployment not done** — you must deploy it (see handoff steps) |
+| - | 1 GiB file under 256 MB RAM | Streaming reads/writes (`CHUNK_BUF`); crash logic verified via manual kill -9 + restart + resume test; Docker `make load` not run due to WSL install failure on Windows | Partly met (1 GiB Docker load test not tested) |
+| - | Docker Compose, `mem_limit: 256m` | `docker-compose.yml` | Met |
+| - | Live deployed URL | https://mdx-transfer-production.up.railway.app (Swagger UI at `/docs`, `/health` returns `{"status":"ok"}`) | Met |
 | - | Makefile: run/test/lint/load | `Makefile` | Met |
 | - | `decisions.md`, `.env.example`, requirements/stand-ins tables | this file | Met |
 
@@ -218,4 +218,5 @@ what you changed. Three concrete examples, minimum.
 | `make load`'s kill-9/resume scenario needs a real Docker Compose stack (`docker kill`/`docker start` on the app container) and was **not executed inside this development sandbox**, because no Docker daemon was available there | The equivalent crash-safety guarantee (kill -9 mid-transfer, restart, resume, complete, verify) was instead verified directly against a real running `uvicorn` process outside Docker — same code path, same atomic-rename/reconciliation logic, different runtime. You should still run `make load` yourself once Docker is available, per the brief |
 | The adversarial "chunk arrives at the exact instant cleanup fires" race is argued from the locking design (Q3) and covered by a non-adversarial cleanup test, not by a test that deliberately wins/loses a microsecond-scale race | A stress test harness that pins both operations to fire within the same scheduler tick would give direct evidence rather than an argument from the locking primitives used |
 | No distributed tracing / structured metrics; only Python `logging` | Real production system would want request IDs, structured logs, and metrics (e.g. Prometheus) for the detection/observability side of things |
-| Public GitHub repo link and live deployed URL | **You must still do this yourself**: push this repo to your own GitHub account and deploy it (see the handoff instructions you were given separately) |
+| Local Docker/WSL unavailable; `make load` not run | Run 1 GiB parallel upload + kill + resume test in Docker Desktop |
+| Railway free-tier filesystem is ephemeral (`/data` lost on redeploy) | Persistent volume or S3/MinIO for production |
